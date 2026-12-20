@@ -4,7 +4,8 @@ import { requireInstructorOrAdmin } from "~/lib/access.server";
 import { getInstructorSummary } from "~/services/analyticsService";
 import { formatCents } from "~/lib/utils";
 import { CourseStatusBadge } from "~/components/course-status-badge";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent } from "~/components/ui/card";
+import { StatCard, formatPercent } from "~/components/analytics";
 import { Button } from "~/components/ui/button";
 import {
   AlertTriangle,
@@ -29,39 +30,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return getInstructorSummary(userId);
 }
 
-// Floor so 199 of 200 shows 99%, not 100%.
-function formatPercent(rate: number | null) {
-  return rate === null ? "—" : `${Math.floor(rate * 100)}%`;
-}
-
-function StatCard({
-  label,
-  value,
-  icon,
-  hint,
-}: {
-  label: string;
-  value: string | number;
-  icon: React.ReactNode;
-  hint?: string;
-}) {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-2">
-        <CardTitle className="text-sm font-medium text-muted-foreground">
-          {label}
-        </CardTitle>
-        {icon}
-      </CardHeader>
-      <CardContent>
-        <div className="text-3xl font-bold">{value}</div>
-        {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-      </CardContent>
-    </Card>
-  );
-}
-
-const headerCell =
+const headerCellClass =
   "px-4 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground";
 
 export default function InstructorAnalytics({
@@ -142,11 +111,11 @@ export default function InstructorAnalytics({
                   <table className="w-full">
                     <thead>
                       <tr className="border-b border-border bg-muted/50">
-                        <th className={`${headerCell} text-left`}>Course</th>
-                        <th className={`${headerCell} text-left`}>Status</th>
-                        <th className={`${headerCell} text-right`}>Enrollments</th>
-                        <th className={`${headerCell} text-right`}>Earnings</th>
-                        <th className={`${headerCell} text-right`}>Completion</th>
+                        <th className={`${headerCellClass} text-left`}>Course</th>
+                        <th className={`${headerCellClass} text-left`}>Status</th>
+                        <th className={`${headerCellClass} text-right`}>Enrollments</th>
+                        <th className={`${headerCellClass} text-right`}>Earnings</th>
+                        <th className={`${headerCellClass} text-right`}>Completion</th>
                       </tr>
                     </thead>
                     <tbody>

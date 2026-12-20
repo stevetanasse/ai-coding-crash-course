@@ -1,6 +1,6 @@
 import { CourseStatus } from "~/db/schema";
 
-export function CourseStatusBadge({ status }: { status: string }) {
+export function CourseStatusBadge({ status }: { status: CourseStatus }) {
   switch (status) {
     case CourseStatus.Published:
       return (
@@ -20,7 +20,5 @@ export function CourseStatusBadge({ status }: { status: string }) {
           Archived
         </span>
       );
-    default:
-      return null;
   }
 }

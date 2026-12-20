@@ -56,6 +56,9 @@ export function getCourseStudentStats(courseId: number) {
 // coupons generated from it. Individual purchases have no coupons.
 // Columns are written out qualified because Drizzle drops table prefixes for
 // embedded columns inside a select list, making a bare "id" ambiguous.
+// Gross earnings: the sum of `amountPaid`, already PPP-adjusted.
+const grossRevenue = () => sum(purchases.amountPaid);
+
 const isTeamPurchase = sql<number>`exists (select 1 from "coupons" where "coupons"."purchase_id" = "purchases"."id")`;
 
 /**
@@ -64,7 +67,7 @@ const isTeamPurchase = sql<number>`exists (select 1 from "coupons" where "coupon
  * refunds, or currency conversion.
  */
 export function getCourseEarnings(courseId: number) {
-  const revenue = sum(purchases.amountPaid).mapWith(Number);
+  const revenue = grossRevenue().mapWith(Number);
   const ofCourse = eq(purchases.courseId, courseId);
 
   const totals = db
@@ -285,7 +288,7 @@ export function getInstructorSummary(instructorId: number) {
   const earnings = db
     .select({
       courseId: purchases.courseId,
-      total: sum(purchases.amountPaid).as("total"),
+      total: grossRevenue().as("total"),
     })
     .from(purchases)
     .groupBy(purchases.courseId)
@@ -308,12 +311,12 @@ export function getInstructorSummary(instructorId: number) {
 
   // Drafts are listed but kept out of the totals so unpublished work doesn't
   // distort them.
-  const countedRows = rows.filter((row) => row.status !== CourseStatus.Draft);
-  const totalEnrollments = countedRows.reduce(
+  const nonDraftRows = rows.filter((row) => row.status !== CourseStatus.Draft);
+  const totalEnrollments = nonDraftRows.reduce(
     (total, row) => total + row.enrollmentCount,
     0
   );
-  const totalGrossEarnings = countedRows.reduce(
+  const totalGrossEarnings = nonDraftRows.reduce(
     (total, row) => total + row.grossEarnings,
     0
   );

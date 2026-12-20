@@ -93,12 +93,12 @@ function addCourse(
     .get();
 }
 
-function createInstructor() {
+function createInstructor(name = "Instructor") {
   emailCounter += 1;
   return testDb
     .insert(schema.users)
     .values({
-      name: "Other Instructor",
+      name,
       email: `instructor${emailCounter}@example.com`,
       role: schema.UserRole.Instructor,
     })
@@ -141,19 +141,7 @@ describe("analyticsService", () => {
     });
 
     it("ignores enrollments and seats belonging to other courses", () => {
-      const otherCourse = testDb
-        .insert(schema.courses)
-        .values({
-          title: "Other Course",
-          slug: "other-course",
-          description: "Another course",
-          salesCopy: "Sales copy",
-          instructorId: base.instructor.id,
-          categoryId: base.category.id,
-          status: schema.CourseStatus.Published,
-        })
-        .returning()
-        .get();
+      const otherCourse = addCourse(base.instructor.id, "Other Course");
       buyAndEnroll(base.user.id, otherCourse.id);
       createTeamPurchase(createStudent().id, otherCourse.id, 4999 * 2, "US", 2);
 
@@ -215,19 +203,7 @@ describe("analyticsService", () => {
     });
 
     it("returns zero earnings when the course has no purchases of its own", () => {
-      const otherCourse = testDb
-        .insert(schema.courses)
-        .values({
-          title: "Other Course",
-          slug: "other-course",
-          description: "Another course",
-          salesCopy: "Sales copy",
-          instructorId: base.instructor.id,
-          categoryId: base.category.id,
-          status: schema.CourseStatus.Published,
-        })
-        .returning()
-        .get();
+      const otherCourse = addCourse(base.instructor.id, "Other Course");
       createPurchase(base.user.id, otherCourse.id, 4999, "US");
       createTeamPurchase(createStudent().id, otherCourse.id, 4999 * 2, "US", 2);
 
@@ -430,7 +406,7 @@ describe("analyticsService", () => {
     });
 
     it("never includes another instructor's courses or their students and earnings", () => {
-      const other = createInstructor();
+      const other = createInstructor("Other Instructor");
       const othersCourse = addCourse(other.id, "Someone Else's Course");
       buyAndEnroll(base.user.id, othersCourse.id);
 
@@ -475,6 +451,17 @@ describe("analyticsService", () => {
       expect(summary.courses.find((c) => c.id === draft.id)).toMatchObject({
         enrollmentCount: 1,
         grossEarnings: 4999,
+      });
+    });
+
+    it("returns zero totals and no courses for an instructor who owns none", () => {
+      const newcomer = createInstructor();
+
+      expect(getInstructorSummary(newcomer.id)).toEqual({
+        totalEnrollments: 0,
+        uniqueStudents: 0,
+        totalGrossEarnings: 0,
+        courses: [],
       });
     });
   });
