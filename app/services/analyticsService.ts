@@ -2,17 +2,21 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   desc,
   eq,
   inArray,
   exists,
   isNull,
+  ne,
   sql,
   sum,
 } from "drizzle-orm";
 import { db } from "~/db";
 import {
   coupons,
+  courses,
+  CourseStatus,
   enrollments,
   lessonProgress,
   lessons,
@@ -265,4 +269,76 @@ export function getCourseQuizStats(courseId: number) {
         enrolledCount > 0 ? (stats?.studentsPassed ?? 0) / enrolledCount : null,
     };
   });
+}
+
+/**
+ * Every course the instructor owns, drafts included, with its headline
+ * figures, for the analytics summary page.
+ */
+export function getInstructorSummary(instructorId: number) {
+  const enrollmentCounts = db
+    .select({ courseId: enrollments.courseId, count: count().as("count") })
+    .from(enrollments)
+    .groupBy(enrollments.courseId)
+    .as("enrollment_counts");
+
+  const earnings = db
+    .select({
+      courseId: purchases.courseId,
+      total: sum(purchases.amountPaid).as("total"),
+    })
+    .from(purchases)
+    .groupBy(purchases.courseId)
+    .as("earnings");
+
+  const rows = db
+    .select({
+      id: courses.id,
+      title: courses.title,
+      status: courses.status,
+      enrollmentCount: sql<number>`coalesce(${enrollmentCounts.count}, 0)`.mapWith(Number),
+      grossEarnings: sql<number>`coalesce(${earnings.total}, 0)`.mapWith(Number),
+    })
+    .from(courses)
+    .leftJoin(enrollmentCounts, eq(enrollmentCounts.courseId, courses.id))
+    .leftJoin(earnings, eq(earnings.courseId, courses.id))
+    .where(eq(courses.instructorId, instructorId))
+    .orderBy(asc(courses.id))
+    .all();
+
+  // Drafts are listed but kept out of the totals so unpublished work doesn't
+  // distort them.
+  const countedRows = rows.filter((row) => row.status !== CourseStatus.Draft);
+  const totalEnrollments = countedRows.reduce(
+    (total, row) => total + row.enrollmentCount,
+    0
+  );
+  const totalGrossEarnings = countedRows.reduce(
+    (total, row) => total + row.grossEarnings,
+    0
+  );
+
+  // A student in several of the instructor's courses counts once.
+  const uniqueStudents =
+    db
+      .select({ count: countDistinct(enrollments.userId) })
+      .from(enrollments)
+      .innerJoin(courses, eq(enrollments.courseId, courses.id))
+      .where(
+        and(
+          eq(courses.instructorId, instructorId),
+          ne(courses.status, CourseStatus.Draft)
+        )
+      )
+      .get()?.count ?? 0;
+
+  return {
+    totalEnrollments,
+    uniqueStudents,
+    totalGrossEarnings,
+    courses: rows.map((row) => ({
+      ...row,
+      completionRate: getCourseCompletion(row.id).completionRate,
+    })),
+  };
 }

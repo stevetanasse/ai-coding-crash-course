@@ -17,6 +17,7 @@ import {
   getCourseEarnings,
   getCourseQuizStats,
   getCourseStudentStats,
+  getInstructorSummary,
 } from "./analyticsService";
 import { enrollUser } from "./enrollmentService";
 import { createPurchase, createTeamPurchase } from "./purchaseService";
@@ -68,6 +69,41 @@ function attemptQuiz(
   for (const [score, passed] of attempts) {
     recordAttempt(userId, quizId, score, passed);
   }
+}
+
+let slugCounter = 0;
+function addCourse(
+  instructorId: number,
+  title: string,
+  status: schema.CourseStatus = schema.CourseStatus.Published
+) {
+  slugCounter += 1;
+  return testDb
+    .insert(schema.courses)
+    .values({
+      title,
+      slug: `course-${slugCounter}`,
+      description: "A course",
+      salesCopy: "Sales copy",
+      instructorId,
+      categoryId: base.category.id,
+      status,
+    })
+    .returning()
+    .get();
+}
+
+function createInstructor() {
+  emailCounter += 1;
+  return testDb
+    .insert(schema.users)
+    .values({
+      name: "Other Instructor",
+      email: `instructor${emailCounter}@example.com`,
+      role: schema.UserRole.Instructor,
+    })
+    .returning()
+    .get();
 }
 
 function buyAndEnroll(userId: number, courseId: number) {
@@ -361,6 +397,85 @@ describe("analyticsService", () => {
       enrolledStudentWithProgress(base.course.id, []);
 
       expect(getCourseQuizStats(base.course.id)).toEqual([]);
+    });
+  });
+
+  describe("getInstructorSummary", () => {
+    it("lists each owned course with its status, enrollments, earnings, and completion rate", () => {
+      const [lesson] = addLessons(base.course.id, 1);
+      enrolledStudentWithProgress(base.course.id, [lesson]);
+      enrolledStudentWithProgress(base.course.id, []);
+      const draft = addCourse(base.instructor.id, "Draft Course", schema.CourseStatus.Draft);
+
+      const summary = getInstructorSummary(base.instructor.id);
+
+      expect(summary.courses).toEqual([
+        {
+          id: base.course.id,
+          title: "Test Course",
+          status: schema.CourseStatus.Published,
+          enrollmentCount: 2,
+          grossEarnings: 9998,
+          completionRate: 0.5,
+        },
+        {
+          id: draft.id,
+          title: "Draft Course",
+          status: schema.CourseStatus.Draft,
+          enrollmentCount: 0,
+          grossEarnings: 0,
+          completionRate: null,
+        },
+      ]);
+    });
+
+    it("never includes another instructor's courses or their students and earnings", () => {
+      const other = createInstructor();
+      const othersCourse = addCourse(other.id, "Someone Else's Course");
+      buyAndEnroll(base.user.id, othersCourse.id);
+
+      const summary = getInstructorSummary(base.instructor.id);
+
+      expect(summary.courses.map((c) => c.title)).toEqual(["Test Course"]);
+      expect(summary).toMatchObject({
+        totalEnrollments: 0,
+        uniqueStudents: 0,
+        totalGrossEarnings: 0,
+      });
+    });
+
+    it("counts a student enrolled in several of the instructor's courses once", () => {
+      const second = addCourse(base.instructor.id, "Second Course");
+      buyAndEnroll(base.user.id, base.course.id);
+      buyAndEnroll(base.user.id, second.id);
+      buyAndEnroll(createStudent().id, second.id);
+
+      const summary = getInstructorSummary(base.instructor.id);
+
+      expect(summary.totalEnrollments).toBe(3);
+      expect(summary.uniqueStudents).toBe(2);
+      expect(summary.totalGrossEarnings).toBe(4999 * 3);
+    });
+
+    it("leaves draft courses out of the totals but keeps them in the course list", () => {
+      const draft = addCourse(base.instructor.id, "Draft Course", schema.CourseStatus.Draft);
+      const archived = addCourse(base.instructor.id, "Archived Course", schema.CourseStatus.Archived);
+      buyAndEnroll(base.user.id, base.course.id);
+      buyAndEnroll(base.user.id, archived.id);
+      const draftOnlyStudent = createStudent();
+      buyAndEnroll(draftOnlyStudent.id, draft.id);
+
+      const summary = getInstructorSummary(base.instructor.id);
+
+      expect(summary).toMatchObject({
+        totalEnrollments: 2,
+        uniqueStudents: 1,
+        totalGrossEarnings: 4999 * 2,
+      });
+      expect(summary.courses.find((c) => c.id === draft.id)).toMatchObject({
+        enrollmentCount: 1,
+        grossEarnings: 4999,
+      });
     });
   });
 });
