@@ -5,6 +5,7 @@ import { requireStaff } from "~/lib/access.server";
 import { parseParams } from "~/lib/validation";
 import { getCourseById } from "~/services/courseService";
 import {
+  getCourseCompletion,
   getCourseEarnings,
   getCourseStudentStats,
 } from "~/services/analyticsService";
@@ -14,6 +15,7 @@ import { Button } from "~/components/ui/button";
 import {
   AlertTriangle,
   ArrowLeft,
+  CheckCircle,
   DollarSign,
   Ticket,
   User,
@@ -46,6 +48,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     course: { id: course.id, title: course.title },
     students: getCourseStudentStats(courseId),
     earnings: getCourseEarnings(courseId),
+    completion: getCourseCompletion(courseId),
   };
 }
 
@@ -77,7 +80,9 @@ function StatCard({
 }
 
 export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
-  const { course, students, earnings } = loaderData;
+  const { course, students, earnings, completion } = loaderData;
+  const hasDistribution =
+    completion.lessonCount > 0 && completion.enrolledCount > 0;
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -187,6 +192,59 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
             </CardContent>
           </Card>
         )}
+      </section>
+
+      <section aria-labelledby="completion-heading" className="mt-10">
+        <h2 id="completion-heading" className="mb-4 text-lg font-semibold">
+          Completion
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard
+            label="Completion rate"
+            value={
+              completion.completionRate === null
+                ? "—"
+                : `${Math.round(completion.completionRate * 100)}%`
+            }
+            icon={<CheckCircle className="size-4 text-muted-foreground" />}
+            hint={`${completion.completedCount} of ${completion.enrolledCount} enrolled students finished every lesson`}
+          />
+        </div>
+
+        <h3 className="mb-3 mt-6 text-base font-semibold">
+          Progress distribution
+        </h3>
+        <Card>
+          <CardContent className="py-6">
+            {hasDistribution ? (
+              <ul className="space-y-3">
+                {completion.buckets.map((bucket) => (
+                  <li
+                    key={bucket.label}
+                    className="grid grid-cols-[5rem_1fr_3rem] items-center gap-3 text-sm"
+                  >
+                    <span className="text-muted-foreground">{bucket.label}</span>
+                    <div className="h-3 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{
+                          width: `${(bucket.count / completion.enrolledCount) * 100}%`,
+                        }}
+                      />
+                    </div>
+                    <span className="text-right font-medium">{bucket.count}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-center text-muted-foreground">
+                {completion.lessonCount === 0
+                  ? "This course has no lessons yet."
+                  : "No enrolled students yet."}
+              </p>
+            )}
+          </CardContent>
+        </Card>
       </section>
     </div>
   );

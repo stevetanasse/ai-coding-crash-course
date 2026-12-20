@@ -1,6 +1,24 @@
-import { and, asc, count, desc, eq, isNull, sql, sum } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  sql,
+  sum,
+} from "drizzle-orm";
 import { db } from "~/db";
-import { coupons, purchases } from "~/db/schema";
+import {
+  coupons,
+  enrollments,
+  lessonProgress,
+  lessons,
+  LessonProgressStatus,
+  modules,
+  purchases,
+} from "~/db/schema";
 import { getEnrollmentCountForCourse } from "~/services/enrollmentService";
 
 // ─── Instructor Analytics ───
@@ -69,5 +87,81 @@ export function getCourseEarnings(courseId: number) {
     individualTotal,
     teamTotal,
     byCountry,
+  };
+}
+
+const PROGRESS_BUCKETS = ["0–25%", "25–50%", "50–75%", "75–99%", "100%"];
+
+/**
+ * Whether enrolled students finish a course. A student is complete when they
+ * have completed every lesson currently in the course; quizzes and
+ * `enrollments.completedAt` play no part. Progress from users who are not
+ * enrolled (staff previews) is ignored.
+ */
+export function getCourseCompletion(courseId: number) {
+  const courseLessonIds = db
+    .select({ id: lessons.id })
+    .from(lessons)
+    .innerJoin(modules, eq(lessons.moduleId, modules.id))
+    .where(eq(modules.courseId, courseId));
+
+  const lessonCount =
+    db.select({ count: count() }).from(courseLessonIds.as("l")).get()
+      ?.count ?? 0;
+
+  const perStudent = db
+    .select({
+      userId: enrollments.userId,
+      done: count(lessonProgress.id).as("done"),
+    })
+    .from(enrollments)
+    .leftJoin(
+      lessonProgress,
+      and(
+        eq(lessonProgress.userId, enrollments.userId),
+        eq(lessonProgress.status, LessonProgressStatus.Completed),
+        inArray(lessonProgress.lessonId, courseLessonIds)
+      )
+    )
+    .where(eq(enrollments.courseId, courseId))
+    .groupBy(enrollments.userId)
+    .as("per_student");
+
+  // Integer comparisons rather than percentages, so nobody rounds up into
+  // 100% and each boundary (25%, 50%, 75%) opens the next bucket.
+  const { done } = perStudent;
+  const bucketIndex = sql<number>`case
+    when ${done} >= ${lessonCount} then 4
+    when ${done} * 4 >= ${lessonCount} * 3 then 3
+    when ${done} * 2 >= ${lessonCount} then 2
+    when ${done} * 4 >= ${lessonCount} then 1
+    else 0 end`.mapWith(Number);
+
+  const countsByBucket = db
+    .select({ bucket: bucketIndex, count: count() })
+    .from(perStudent)
+    .groupBy(bucketIndex)
+    .all();
+
+  const buckets = PROGRESS_BUCKETS.map((label, i) => ({
+    label,
+    count:
+      lessonCount > 0
+        ? (countsByBucket.find((b) => b.bucket === i)?.count ?? 0)
+        : 0,
+  }));
+
+  const enrolledCount = countsByBucket.reduce((n, b) => n + b.count, 0);
+  const completedCount = buckets[4].count;
+
+  return {
+    lessonCount,
+    enrolledCount,
+    completedCount,
+    buckets,
+    completionRate:
+      lessonCount > 0 && enrolledCount > 0
+        ? completedCount / enrolledCount
+        : null,
   };
 }

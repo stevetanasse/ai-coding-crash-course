@@ -12,10 +12,17 @@ vi.mock("~/db", () => ({
 }));
 
 // Import after mock so the modules pick up our test db
-import { getCourseEarnings, getCourseStudentStats } from "./analyticsService";
+import {
+  getCourseCompletion,
+  getCourseEarnings,
+  getCourseStudentStats,
+} from "./analyticsService";
 import { enrollUser } from "./enrollmentService";
 import { createPurchase, createTeamPurchase } from "./purchaseService";
 import { redeemCoupon } from "./couponService";
+import { createModule } from "./moduleService";
+import { createLesson } from "./lessonService";
+import { markLessonComplete } from "./progressService";
 
 let emailCounter = 0;
 function createStudent(name = "Student") {
@@ -29,6 +36,25 @@ function createStudent(name = "Student") {
     })
     .returning()
     .get();
+}
+
+function addLessons(courseId: number, howMany: number) {
+  const mod = createModule(courseId, "Module", null);
+  return Array.from({ length: howMany }, (_, i) =>
+    createLesson(mod.id, `Lesson ${i + 1}`, null, null, null, null)
+  );
+}
+
+function enrolledStudentWithProgress(
+  courseId: number,
+  completedLessons: { id: number }[]
+) {
+  const student = createStudent();
+  buyAndEnroll(student.id, courseId);
+  for (const lesson of completedLessons) {
+    markLessonComplete(student.id, lesson.id);
+  }
+  return student;
 }
 
 function buyAndEnroll(userId: number, courseId: number) {
@@ -164,6 +190,82 @@ describe("analyticsService", () => {
         teamTotal: 0,
         byCountry: [],
       });
+    });
+  });
+
+  describe("getCourseCompletion", () => {
+    it("counts a student as complete only when every lesson is completed", () => {
+      const lessons = addLessons(base.course.id, 4);
+      enrolledStudentWithProgress(base.course.id, lessons);
+      enrolledStudentWithProgress(base.course.id, lessons.slice(0, 3));
+
+      const completion = getCourseCompletion(base.course.id);
+
+      expect(completion.completedCount).toBe(1);
+      expect(completion.enrolledCount).toBe(2);
+      expect(completion.completionRate).toBe(0.5);
+    });
+
+    it("buckets students by progress, with each boundary opening the next bucket", () => {
+      const lessons = addLessons(base.course.id, 4);
+      for (const done of [0, 1, 2, 3, 4, 4]) {
+        enrolledStudentWithProgress(base.course.id, lessons.slice(0, done));
+      }
+
+      const completion = getCourseCompletion(base.course.id);
+
+      expect(completion.buckets).toEqual([
+        { label: "0–25%", count: 1 },
+        { label: "25–50%", count: 1 },
+        { label: "50–75%", count: 1 },
+        { label: "75–99%", count: 1 },
+        { label: "100%", count: 2 },
+      ]);
+    });
+
+    it("puts a student one lesson short of the end in 75–99%, not 100%", () => {
+      const lessons = addLessons(base.course.id, 200);
+      enrolledStudentWithProgress(base.course.id, lessons.slice(0, 199));
+
+      const completion = getCourseCompletion(base.course.id);
+
+      expect(completion.buckets.map((b) => b.count)).toEqual([0, 0, 0, 1, 0]);
+    });
+
+    it("ignores progress from users who are not enrolled, such as staff previews", () => {
+      const lessons = addLessons(base.course.id, 2);
+      for (const lesson of lessons) {
+        markLessonComplete(base.instructor.id, lesson.id);
+      }
+      enrolledStudentWithProgress(base.course.id, lessons.slice(0, 1));
+
+      const completion = getCourseCompletion(base.course.id);
+
+      expect(completion.enrolledCount).toBe(1);
+      expect(completion.completedCount).toBe(0);
+      expect(completion.completionRate).toBe(0);
+      expect(completion.buckets.map((b) => b.count)).toEqual([0, 0, 1, 0, 0]);
+    });
+
+    it("has no completion rate or distribution when the course has no lessons", () => {
+      enrolledStudentWithProgress(base.course.id, []);
+
+      const completion = getCourseCompletion(base.course.id);
+
+      expect(completion.enrolledCount).toBe(1);
+      expect(completion.completionRate).toBeNull();
+      expect(completion.buckets.map((b) => b.count)).toEqual([0, 0, 0, 0, 0]);
+    });
+
+    it("has no completion rate when nobody is enrolled", () => {
+      const lessons = addLessons(base.course.id, 2);
+      markLessonComplete(base.user.id, lessons[0].id);
+
+      const completion = getCourseCompletion(base.course.id);
+
+      expect(completion.enrolledCount).toBe(0);
+      expect(completion.completionRate).toBeNull();
+      expect(completion.buckets.map((b) => b.count)).toEqual([0, 0, 0, 0, 0]);
     });
   });
 });
