@@ -54,6 +54,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import {
   ArrowLeft,
+  BarChart3,
   BookOpen,
   Clock,
   Eye,
@@ -1194,6 +1195,13 @@ export default function InstructorCourseEditor({
             <Users className="size-4" />
             Students
           </TabsTrigger>
+          <Link
+            to={`/instructor/${course.id}/analytics`}
+            className="inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium whitespace-nowrap hover:text-foreground"
+          >
+            <BarChart3 className="size-4" />
+            Analytics
+          </Link>
         </TabsList>
 
         {/* Content Tab */}
