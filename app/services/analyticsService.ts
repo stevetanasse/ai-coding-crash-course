@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, sql, sum } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, sql, sum } from "drizzle-orm";
 import { db } from "~/db";
 import { coupons, purchases } from "~/db/schema";
 import { getEnrollmentCountForCourse } from "~/services/enrollmentService";
@@ -38,13 +38,13 @@ const isTeamPurchase = sql<number>`exists (select 1 from "coupons" where "coupon
  * refunds, or currency conversion.
  */
 export function getCourseEarnings(courseId: number) {
+  const revenue = sum(purchases.amountPaid).mapWith(Number);
+  const ofCourse = eq(purchases.courseId, courseId);
+
   const totals = db
-    .select({
-      isTeam: isTeamPurchase.mapWith(Boolean),
-      total: sum(purchases.amountPaid).mapWith(Number),
-    })
+    .select({ isTeam: isTeamPurchase.mapWith(Boolean), total: revenue })
     .from(purchases)
-    .where(eq(purchases.courseId, courseId))
+    .where(ofCourse)
     .groupBy(isTeamPurchase)
     .all();
 
@@ -52,7 +52,6 @@ export function getCourseEarnings(courseId: number) {
   const teamTotal = totals.find((t) => t.isTeam)?.total ?? 0;
 
   const country = sql<string>`coalesce(${purchases.country}, 'Unknown')`;
-  const revenue = sum(purchases.amountPaid).mapWith(Number);
   const byCountry = db
     .select({
       country,
@@ -60,9 +59,9 @@ export function getCourseEarnings(courseId: number) {
       revenue,
     })
     .from(purchases)
-    .where(eq(purchases.courseId, courseId))
+    .where(ofCourse)
     .groupBy(country)
-    .orderBy(desc(revenue))
+    .orderBy(desc(revenue), asc(country))
     .all();
 
   return {

@@ -127,7 +127,7 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
         <h2 id="earnings-heading" className="mb-4 text-lg font-semibold">
           Earnings
         </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <StatCard
             label="Gross earnings"
             value={formatCents(earnings.grossTotal)}

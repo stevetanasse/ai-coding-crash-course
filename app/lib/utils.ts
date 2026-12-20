@@ -19,7 +19,11 @@ const usd = new Intl.NumberFormat("en-US", {
   currency: "USD",
 });
 
-/** Format an amount in cents as US dollars, e.g. 123450 → "$1,234.50". */
+/**
+ * Format an amount of money in cents as US dollars with thousands separators,
+ * e.g. 123450 → "$1,234.50" and 0 → "$0.00". Use for earnings; use
+ * `formatPrice` for a course's sticker price, where 0 means "Free".
+ */
 export function formatCents(cents: number): string {
   return usd.format(cents / 100);
 }
