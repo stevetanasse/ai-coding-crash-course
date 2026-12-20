@@ -7,6 +7,7 @@ import { getCourseById } from "~/services/courseService";
 import {
   getCourseCompletion,
   getCourseEarnings,
+  getCourseQuizStats,
   getCourseStudentStats,
 } from "~/services/analyticsService";
 import { formatCents } from "~/lib/utils";
@@ -49,7 +50,12 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     students: getCourseStudentStats(courseId),
     earnings: getCourseEarnings(courseId),
     completion: getCourseCompletion(courseId),
+    quizzes: getCourseQuizStats(courseId),
   };
+}
+
+function formatPercent(rate: number | null) {
+  return rate === null ? "—" : `${Math.round(rate * 100)}%`;
 }
 
 function StatCard({
@@ -80,7 +86,7 @@ function StatCard({
 }
 
 export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
-  const { course, students, earnings, completion } = loaderData;
+  const { course, students, earnings, completion, quizzes } = loaderData;
   // The service leaves the rate null exactly when there is nothing to chart.
   const hasDistribution = completion.completionRate !== null;
 
@@ -246,6 +252,72 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
             )}
           </CardContent>
         </Card>
+      </section>
+
+      <section aria-labelledby="quizzes-heading" className="mt-10">
+        <h2 id="quizzes-heading" className="mb-4 text-lg font-semibold">
+          Quizzes
+        </h2>
+        {quizzes.length === 0 ? (
+          <Card>
+            <CardContent className="py-8 text-center">
+              <p className="text-muted-foreground">
+                This course has no quizzes yet.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/50">
+                      <th className="px-4 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground text-left">Lesson</th>
+                      <th className="px-4 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground text-right">Avg first score</th>
+                      <th className="px-4 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground text-right">First-attempt pass rate</th>
+                      <th className="px-4 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground text-right">Avg attempts</th>
+                      <th className="px-4 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground text-right">Students passed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {quizzes.map((quiz) => (
+                      <tr
+                        key={quiz.quizId}
+                        className="border-b border-border last:border-0"
+                      >
+                        <td className="px-4 py-3 text-sm">
+                          <div className="font-medium">{quiz.lessonTitle}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {quiz.quizTitle}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {formatPercent(quiz.firstAttemptAverageScore)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {formatPercent(quiz.firstAttemptPassRate)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {quiz.averageAttemptsPerStudent === null
+                            ? "—"
+                            : quiz.averageAttemptsPerStudent.toFixed(1)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm font-medium">
+                          {formatPercent(quiz.everPassedRate)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+        <p className="mt-2 text-xs text-muted-foreground">
+          Only attempts by enrolled students count. Students passed is the share
+          of all enrolled students who have passed the quiz at least once.
+        </p>
       </section>
     </div>
   );

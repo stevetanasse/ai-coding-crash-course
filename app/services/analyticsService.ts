@@ -18,6 +18,8 @@ import {
   LessonProgressStatus,
   modules,
   purchases,
+  quizAttempts,
+  quizzes,
 } from "~/db/schema";
 import { getEnrollmentCountForCourse } from "~/services/enrollmentService";
 import { getTotalLessonCount } from "~/services/progressService";
@@ -171,4 +173,83 @@ export function getCourseCompletion(courseId: number) {
         ? completedCount / enrolledCount
         : null,
   };
+}
+
+/**
+ * Per-quiz figures for a course, in lesson order, revealing which quizzes
+ * trip students up.
+ */
+export function getCourseQuizStats(courseId: number) {
+  const courseQuizzes = db
+    .select({
+      quizId: quizzes.id,
+      quizTitle: quizzes.title,
+      lessonTitle: lessons.title,
+    })
+    .from(quizzes)
+    .innerJoin(lessons, eq(quizzes.lessonId, lessons.id))
+    .innerJoin(modules, eq(lessons.moduleId, modules.id))
+    .where(eq(modules.courseId, courseId))
+    .orderBy(asc(modules.position), asc(lessons.position), asc(quizzes.id))
+    .all();
+
+  const numberedAttempts = db
+    .select({
+      quizId: quizAttempts.quizId,
+      userId: quizAttempts.userId,
+      score: quizAttempts.score,
+      passed: quizAttempts.passed,
+      attemptNumber: sql<number>`row_number() over (
+        partition by ${quizAttempts.quizId}, ${quizAttempts.userId}
+        order by ${quizAttempts.attemptedAt}, ${quizAttempts.id})`.as(
+        "attempt_number"
+      ),
+    })
+    .from(quizAttempts)
+    .innerJoin(
+      enrollments,
+      and(
+        eq(enrollments.userId, quizAttempts.userId),
+        eq(enrollments.courseId, courseId)
+      )
+    )
+    .where(
+      inArray(
+        quizAttempts.quizId,
+        courseQuizzes.map((q) => q.quizId)
+      )
+    )
+    .as("numbered_attempts");
+
+  const { attemptNumber } = numberedAttempts;
+  const isFirst = sql`${attemptNumber} = 1`;
+  const statsByQuiz = db
+    .select({
+      quizId: numberedAttempts.quizId,
+      studentsAttempted: sql<number>`count(distinct ${numberedAttempts.userId})`.mapWith(Number),
+      attemptCount: count(),
+      firstAttemptAverageScore: sql<number>`avg(case when ${isFirst} then ${numberedAttempts.score} end)`.mapWith(Number),
+      firstAttemptPassRate: sql<number>`avg(case when ${isFirst} then ${numberedAttempts.passed} end)`.mapWith(Number),
+      studentsPassed: sql<number>`count(distinct case when ${numberedAttempts.passed} then ${numberedAttempts.userId} end)`.mapWith(Number),
+    })
+    .from(numberedAttempts)
+    .groupBy(numberedAttempts.quizId)
+    .all();
+
+  const enrolledCount = getEnrollmentCountForCourse(courseId);
+
+  return courseQuizzes.map((quiz) => {
+    const stats = statsByQuiz.find((s) => s.quizId === quiz.quizId);
+    return {
+      ...quiz,
+      studentsAttempted: stats?.studentsAttempted ?? 0,
+      firstAttemptAverageScore: stats?.firstAttemptAverageScore ?? null,
+      firstAttemptPassRate: stats?.firstAttemptPassRate ?? null,
+      averageAttemptsPerStudent: stats
+        ? stats.attemptCount / stats.studentsAttempted
+        : null,
+      everPassedRate:
+        enrolledCount > 0 ? (stats?.studentsPassed ?? 0) / enrolledCount : null,
+    };
+  });
 }

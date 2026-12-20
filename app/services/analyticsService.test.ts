@@ -15,6 +15,7 @@ vi.mock("~/db", () => ({
 import {
   getCourseCompletion,
   getCourseEarnings,
+  getCourseQuizStats,
   getCourseStudentStats,
 } from "./analyticsService";
 import { enrollUser } from "./enrollmentService";
@@ -23,6 +24,7 @@ import { redeemCoupon } from "./couponService";
 import { createModule } from "./moduleService";
 import { createLesson } from "./lessonService";
 import { markLessonComplete } from "./progressService";
+import { createQuiz, recordAttempt } from "./quizService";
 
 let emailCounter = 0;
 function createStudent(name = "Student") {
@@ -55,6 +57,17 @@ function enrolledStudentWithProgress(
     markLessonComplete(student.id, lesson.id);
   }
   return student;
+}
+
+// Each attempt is [score, passed], recorded in order.
+function attemptQuiz(
+  userId: number,
+  quizId: number,
+  attempts: [score: number, passed: boolean][]
+) {
+  for (const [score, passed] of attempts) {
+    recordAttempt(userId, quizId, score, passed);
+  }
 }
 
 function buyAndEnroll(userId: number, courseId: number) {
@@ -266,6 +279,86 @@ describe("analyticsService", () => {
       expect(completion.enrolledCount).toBe(0);
       expect(completion.completionRate).toBeNull();
       expect(completion.buckets.map((b) => b.count)).toEqual([0, 0, 0, 0, 0]);
+    });
+  });
+
+  describe("getCourseQuizStats", () => {
+    it("lists one row per quiz, labelled with its lesson, even with no attempts", () => {
+      const [intro, wrapUp] = addLessons(base.course.id, 2);
+      createQuiz(wrapUp.id, "Final quiz", 0.7);
+      createQuiz(intro.id, "Warm-up quiz", 0.7);
+
+      const stats = getCourseQuizStats(base.course.id);
+
+      expect(stats.map((q) => [q.lessonTitle, q.quizTitle])).toEqual([
+        ["Lesson 1", "Warm-up quiz"],
+        ["Lesson 2", "Final quiz"],
+      ]);
+      expect(stats[0]).toMatchObject({
+        studentsAttempted: 0,
+        firstAttemptAverageScore: null,
+        firstAttemptPassRate: null,
+        averageAttemptsPerStudent: null,
+      });
+    });
+
+    it("scores first attempts separately from retakes", () => {
+      const [lesson] = addLessons(base.course.id, 1);
+      const quiz = createQuiz(lesson.id, "Quiz", 0.7);
+      const retaker = enrolledStudentWithProgress(base.course.id, []);
+      const aceStudent = enrolledStudentWithProgress(base.course.id, []);
+      const struggler = enrolledStudentWithProgress(base.course.id, []);
+      attemptQuiz(retaker.id, quiz.id, [[0.4, false], [0.8, true]]);
+      attemptQuiz(aceStudent.id, quiz.id, [[0.9, true]]);
+      attemptQuiz(struggler.id, quiz.id, [[0.5, false], [0.6, false], [0.65, false]]);
+
+      const [stats] = getCourseQuizStats(base.course.id);
+
+      expect(stats.studentsAttempted).toBe(3);
+      expect(stats.firstAttemptAverageScore).toBeCloseTo(0.6);
+      expect(stats.firstAttemptPassRate).toBeCloseTo(1 / 3);
+      expect(stats.averageAttemptsPerStudent).toBe(2);
+    });
+
+    it("counts an eventual pass on a retake towards enrolled students who passed", () => {
+      const [lesson] = addLessons(base.course.id, 1);
+      const quiz = createQuiz(lesson.id, "Quiz", 0.7);
+      const retaker = enrolledStudentWithProgress(base.course.id, []);
+      const failer = enrolledStudentWithProgress(base.course.id, []);
+      enrolledStudentWithProgress(base.course.id, []); // never attempts
+      enrolledStudentWithProgress(base.course.id, []); // never attempts
+      attemptQuiz(retaker.id, quiz.id, [[0.4, false], [0.8, true], [0.6, false]]);
+      attemptQuiz(failer.id, quiz.id, [[0.3, false], [0.5, false]]);
+
+      const [stats] = getCourseQuizStats(base.course.id);
+
+      expect(stats.firstAttemptPassRate).toBe(0);
+      expect(stats.everPassedRate).toBe(0.25);
+    });
+
+    it("ignores attempts by users not enrolled in the course", () => {
+      const [lesson] = addLessons(base.course.id, 1);
+      const quiz = createQuiz(lesson.id, "Quiz", 0.7);
+      const student = enrolledStudentWithProgress(base.course.id, []);
+      attemptQuiz(student.id, quiz.id, [[0.5, false]]);
+      attemptQuiz(base.instructor.id, quiz.id, [[1, true], [1, true], [1, true]]);
+
+      const [stats] = getCourseQuizStats(base.course.id);
+
+      expect(stats).toMatchObject({
+        studentsAttempted: 1,
+        firstAttemptAverageScore: 0.5,
+        firstAttemptPassRate: 0,
+        averageAttemptsPerStudent: 1,
+        everPassedRate: 0,
+      });
+    });
+
+    it("returns no rows when the course has no quizzes", () => {
+      addLessons(base.course.id, 2);
+      enrolledStudentWithProgress(base.course.id, []);
+
+      expect(getCourseQuizStats(base.course.id)).toEqual([]);
     });
   });
 });
