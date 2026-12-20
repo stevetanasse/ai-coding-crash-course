@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   inArray,
+  exists,
   isNull,
   sql,
   sum,
@@ -192,6 +193,21 @@ export function getCourseQuizStats(courseId: number) {
     .where(eq(modules.courseId, courseId))
     .orderBy(asc(modules.position), asc(lessons.position), asc(quizzes.id))
     .all();
+  if (courseQuizzes.length === 0) return [];
+
+  // Only attempts by enrolled students count; staff previews are ignored.
+  // A semi-join, so a duplicated enrollment row cannot double attempts.
+  const isEnrolled = exists(
+    db
+      .select({ one: sql`1` })
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.userId, quizAttempts.userId),
+          eq(enrollments.courseId, courseId)
+        )
+      )
+  );
 
   const numberedAttempts = db
     .select({
@@ -206,30 +222,26 @@ export function getCourseQuizStats(courseId: number) {
       ),
     })
     .from(quizAttempts)
-    .innerJoin(
-      enrollments,
-      and(
-        eq(enrollments.userId, quizAttempts.userId),
-        eq(enrollments.courseId, courseId)
-      )
-    )
     .where(
-      inArray(
-        quizAttempts.quizId,
-        courseQuizzes.map((q) => q.quizId)
+      and(
+        inArray(
+          quizAttempts.quizId,
+          courseQuizzes.map((q) => q.quizId)
+        ),
+        isEnrolled
       )
     )
     .as("numbered_attempts");
 
   const { attemptNumber } = numberedAttempts;
-  const isFirst = sql`${attemptNumber} = 1`;
+  const isFirstAttempt = sql`${attemptNumber} = 1`;
   const statsByQuiz = db
     .select({
       quizId: numberedAttempts.quizId,
       studentsAttempted: sql<number>`count(distinct ${numberedAttempts.userId})`.mapWith(Number),
       attemptCount: count(),
-      firstAttemptAverageScore: sql<number>`avg(case when ${isFirst} then ${numberedAttempts.score} end)`.mapWith(Number),
-      firstAttemptPassRate: sql<number>`avg(case when ${isFirst} then ${numberedAttempts.passed} end)`.mapWith(Number),
+      firstAttemptAverageScore: sql<number>`avg(case when ${isFirstAttempt} then ${numberedAttempts.score} end)`.mapWith(Number),
+      firstAttemptPassRate: sql<number>`avg(case when ${isFirstAttempt} then ${numberedAttempts.passed} end)`.mapWith(Number),
       studentsPassed: sql<number>`count(distinct case when ${numberedAttempts.passed} then ${numberedAttempts.userId} end)`.mapWith(Number),
     })
     .from(numberedAttempts)
@@ -248,7 +260,8 @@ export function getCourseQuizStats(courseId: number) {
       averageAttemptsPerStudent: stats
         ? stats.attemptCount / stats.studentsAttempted
         : null,
-      everPassedRate:
+      // Out of every enrolled student, not just those who attempted.
+      enrolledPassRate:
         enrolledCount > 0 ? (stats?.studentsPassed ?? 0) / enrolledCount : null,
     };
   });

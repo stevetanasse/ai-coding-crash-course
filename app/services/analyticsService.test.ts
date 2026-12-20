@@ -287,6 +287,7 @@ describe("analyticsService", () => {
       const [intro, wrapUp] = addLessons(base.course.id, 2);
       createQuiz(wrapUp.id, "Final quiz", 0.7);
       createQuiz(intro.id, "Warm-up quiz", 0.7);
+      enrolledStudentWithProgress(base.course.id, []);
 
       const stats = getCourseQuizStats(base.course.id);
 
@@ -299,6 +300,7 @@ describe("analyticsService", () => {
         firstAttemptAverageScore: null,
         firstAttemptPassRate: null,
         averageAttemptsPerStudent: null,
+        enrolledPassRate: 0,
       });
     });
 
@@ -333,7 +335,7 @@ describe("analyticsService", () => {
       const [stats] = getCourseQuizStats(base.course.id);
 
       expect(stats.firstAttemptPassRate).toBe(0);
-      expect(stats.everPassedRate).toBe(0.25);
+      expect(stats.enrolledPassRate).toBe(0.25);
     });
 
     it("ignores attempts by users not enrolled in the course", () => {
@@ -350,7 +352,7 @@ describe("analyticsService", () => {
         firstAttemptAverageScore: 0.5,
         firstAttemptPassRate: 0,
         averageAttemptsPerStudent: 1,
-        everPassedRate: 0,
+        enrolledPassRate: 0,
       });
     });
 

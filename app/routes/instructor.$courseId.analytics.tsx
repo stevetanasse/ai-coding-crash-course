@@ -54,8 +54,9 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   };
 }
 
+// Floor so 199 of 200 shows 99%, not 100%.
 function formatPercent(rate: number | null) {
-  return rate === null ? "—" : `${Math.round(rate * 100)}%`;
+  return rate === null ? "—" : `${Math.floor(rate * 100)}%`;
 }
 
 function StatCard({
@@ -207,12 +208,7 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             label="Completion rate"
-            value={
-              completion.completionRate === null
-                ? "—"
-                : // Floor so 199 of 200 shows 99%, not 100%.
-                  `${Math.floor(completion.completionRate * 100)}%`
-            }
+            value={formatPercent(completion.completionRate)}
             icon={<CheckCircle className="size-4 text-muted-foreground" />}
             hint={`${completion.completedCount} of ${completion.enrolledCount} enrolled students finished every lesson`}
           />
@@ -304,7 +300,7 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
                             : quiz.averageAttemptsPerStudent.toFixed(1)}
                         </td>
                         <td className="px-4 py-3 text-right text-sm font-medium">
-                          {formatPercent(quiz.everPassedRate)}
+                          {formatPercent(quiz.enrolledPassRate)}
                         </td>
                       </tr>
                     ))}
