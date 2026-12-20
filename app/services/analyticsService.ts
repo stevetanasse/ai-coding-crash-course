@@ -1,6 +1,7 @@
 import { and, count, eq, isNull } from "drizzle-orm";
 import { db } from "~/db";
-import { coupons, enrollments } from "~/db/schema";
+import { coupons } from "~/db/schema";
+import { getEnrollmentCountForCourse } from "~/services/enrollmentService";
 
 // ─── Instructor Analytics ───
 // Read-only aggregates for the instructor analytics pages. Every figure is
@@ -11,14 +12,8 @@ import { coupons, enrollments } from "~/db/schema";
  * team seat), plus team seats bought for the course but not yet redeemed.
  */
 export function getCourseStudentStats(courseId: number) {
-  const enrolled = db
-    .select({ value: count() })
-    .from(enrollments)
-    .where(eq(enrollments.courseId, courseId))
-    .get();
-
   const unclaimed = db
-    .select({ value: count() })
+    .select({ count: count() })
     .from(coupons)
     .where(
       and(eq(coupons.courseId, courseId), isNull(coupons.redeemedByUserId))
@@ -26,7 +21,7 @@ export function getCourseStudentStats(courseId: number) {
     .get();
 
   return {
-    enrollmentCount: enrolled?.value ?? 0,
-    unclaimedSeats: unclaimed?.value ?? 0,
+    enrollmentCount: getEnrollmentCountForCourse(courseId),
+    unclaimedSeats: unclaimed?.count ?? 0,
   };
 }
