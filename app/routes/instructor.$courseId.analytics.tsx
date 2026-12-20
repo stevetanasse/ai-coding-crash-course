@@ -81,8 +81,8 @@ function StatCard({
 
 export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
   const { course, students, earnings, completion } = loaderData;
-  const hasDistribution =
-    completion.lessonCount > 0 && completion.enrolledCount > 0;
+  // The service leaves the rate null exactly when there is nothing to chart.
+  const hasDistribution = completion.completionRate !== null;
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -204,7 +204,8 @@ export default function CourseAnalytics({ loaderData }: Route.ComponentProps) {
             value={
               completion.completionRate === null
                 ? "—"
-                : `${Math.round(completion.completionRate * 100)}%`
+                : // Floor so 199 of 200 shows 99%, not 100%.
+                  `${Math.floor(completion.completionRate * 100)}%`
             }
             icon={<CheckCircle className="size-4 text-muted-foreground" />}
             hint={`${completion.completedCount} of ${completion.enrolledCount} enrolled students finished every lesson`}

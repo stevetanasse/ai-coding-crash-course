@@ -20,6 +20,7 @@ import {
   purchases,
 } from "~/db/schema";
 import { getEnrollmentCountForCourse } from "~/services/enrollmentService";
+import { getTotalLessonCount } from "~/services/progressService";
 
 // ─── Instructor Analytics ───
 // Read-only aggregates for the instructor analytics pages. Every figure is
@@ -90,7 +91,10 @@ export function getCourseEarnings(courseId: number) {
   };
 }
 
+// Ordered by progress; the case expression in getCourseCompletion yields
+// indexes into this list, ending with the complete bucket.
 const PROGRESS_BUCKETS = ["0–25%", "25–50%", "50–75%", "75–99%", "100%"];
+const COMPLETE_BUCKET = PROGRESS_BUCKETS.length - 1;
 
 /**
  * Whether enrolled students finish a course. A student is complete when they
@@ -105,14 +109,14 @@ export function getCourseCompletion(courseId: number) {
     .innerJoin(modules, eq(lessons.moduleId, modules.id))
     .where(eq(modules.courseId, courseId));
 
-  const lessonCount =
-    db.select({ count: count() }).from(courseLessonIds.as("l")).get()
-      ?.count ?? 0;
+  const lessonCount = getTotalLessonCount(courseId);
 
   const perStudent = db
     .select({
       userId: enrollments.userId,
-      done: count(lessonProgress.id).as("done"),
+      completedLessons: sql<number>`count(distinct ${lessonProgress.lessonId})`.as(
+        "completed_lessons"
+      ),
     })
     .from(enrollments)
     .leftJoin(
@@ -129,12 +133,12 @@ export function getCourseCompletion(courseId: number) {
 
   // Integer comparisons rather than percentages, so nobody rounds up into
   // 100% and each boundary (25%, 50%, 75%) opens the next bucket.
-  const { done } = perStudent;
+  const { completedLessons } = perStudent;
   const bucketIndex = sql<number>`case
-    when ${done} >= ${lessonCount} then 4
-    when ${done} * 4 >= ${lessonCount} * 3 then 3
-    when ${done} * 2 >= ${lessonCount} then 2
-    when ${done} * 4 >= ${lessonCount} then 1
+    when ${completedLessons} >= ${lessonCount} then ${COMPLETE_BUCKET}
+    when ${completedLessons} * 4 >= ${lessonCount} * 3 then 3
+    when ${completedLessons} * 2 >= ${lessonCount} then 2
+    when ${completedLessons} * 4 >= ${lessonCount} then 1
     else 0 end`.mapWith(Number);
 
   const countsByBucket = db
@@ -151,8 +155,11 @@ export function getCourseCompletion(courseId: number) {
         : 0,
   }));
 
-  const enrolledCount = countsByBucket.reduce((n, b) => n + b.count, 0);
-  const completedCount = buckets[4].count;
+  const enrolledCount = countsByBucket.reduce(
+    (total, bucket) => total + bucket.count,
+    0
+  );
+  const completedCount = buckets[COMPLETE_BUCKET].count;
 
   return {
     lessonCount,

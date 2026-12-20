@@ -38,9 +38,9 @@ function createStudent(name = "Student") {
     .get();
 }
 
-function addLessons(courseId: number, howMany: number) {
+function addLessons(courseId: number, lessonCount: number) {
   const mod = createModule(courseId, "Module", null);
-  return Array.from({ length: howMany }, (_, i) =>
+  return Array.from({ length: lessonCount }, (_, i) =>
     createLesson(mod.id, `Lesson ${i + 1}`, null, null, null, null)
   );
 }
